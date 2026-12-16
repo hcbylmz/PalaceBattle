@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Taçlar</title>
+<style>
+  :root {
+    --bg: #1d2230;
+    --panel: #272d3e;
+    --text: #eef1f7;
+    --muted: #9aa3b8;
+    --accent: #f2b544;
+    --bad: #e5484d;
+    --s: min(92vw, 480px, calc(100vh - 240px));
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 16px; user-select: none;
+  }
+  h1 { margin: 4px 0 2px; font-size: 26px; letter-spacing: 1px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 12px; text-align: center; max-width: 420px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 12px; }
+  button, select {
+    background: var(--panel); color: var(--text); border: 1px solid #3a4258;
+    border-radius: 10px; padding: 8px 12px; font-size: 14px; cursor: pointer;
+  }
+  .toggle {
+    display: flex; align-items: center; gap: 6px; background: var(--panel);
+    border: 1px solid #3a4258; border-radius: 10px; padding: 8px 12px; font-size: 14px; cursor: pointer;
+  }
+  .toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  button:active { transform: scale(0.97); }
+  .info { display: flex; gap: 18px; color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+  .info b { color: var(--text); }
+  #board {
+    display: grid; gap: 0;
+    width: var(--s); aspect-ratio: 1;
+    border: 3px solid #0d0f15; border-radius: 8px; overflow: hidden;
+    touch-action: none;
+  }
+  .cell {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    font-size: calc(var(--s) / var(--n) * 0.55);
+    border-right: 1px solid rgba(0,0,0,.18); border-bottom: 1px solid rgba(0,0,0,.18);
+    cursor: pointer; line-height: 1; overflow: hidden; min-width: 0; min-height: 0;
+  }
+  .cell.bt { border-top: 3px solid #0d0f15; }
+  .cell.bl { border-left: 3px solid #0d0f15; }
+  .cell.x::after { content: "×"; color: rgba(0,0,0,.45); font-size: .75em; }
+  .cell.q::after { content: "♛"; color: #111; }
+  .cell.bad::before {
+    content: ""; position: absolute; inset: 0;
+    background: repeating-linear-gradient(45deg, rgba(229,72,77,.45) 0 6px, transparent 6px 12px);
+  }
+  .cell.q.bad::after { color: var(--bad); }
+  .cell.hint { animation: pulse 1s ease-in-out 3; }
+  @keyframes pulse { 50% { box-shadow: inset 0 0 0 4px var(--accent); } }
+  #win {
+    display: none; margin-top: 14px; padding: 12px 18px; border-radius: 12px;
+    background: var(--accent); color: #1d2230; font-weight: 700; text-align: center;
+  }
+  .rules { margin-top: 16px; color: var(--muted); font-size: 13px; max-width: 480px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <h1>♛ Taçlar</h1>
+  <div class="sub">Her satıra, her sütuna ve her renk bölgesine tam bir taç koy. Taçlar birbirine değemez, çaprazdan bile.</div>
+
+  <div class="bar">
+    <select id="size" aria-label="Tahta boyutu">
+      <option value="5">5×5 Çok kolay</option>
+      <option value="6">6×6 Kolay</option>
+      <option value="7" selected>7×7 Orta</option>
+      <option value="8">8×8 Zor</option>
+      <option value="9">9×9 Çok zor</option>
+    </select>
+    <button id="new">Yeni oyun</button>
+    <button id="undo">Geri al</button>
+    <button id="hint">İpucu</button>
+    <button id="clear">Temizle</button>
+    <label class="toggle"><input type="checkbox" id="auto"> Otomatik çarpı</label>
+  </div>
+
+  <div class="info">
+    <span>Süre: <b id="time">0:00</b></span>
+    <span>En iyi: <b id="best">-</b></span>
+    <span>Taç: <b id="count">0</b></span>
+  </div>
+
+  <div id="board"></div>
+  <div id="win"></div>
+
+  <div class="rules">
+    Bir kez dokun: çarpı (burada taç yok notu). İki kez dokun: taç. Üçüncü dokunuş temizler.
+    Parmağını sürükleyerek boş kutulara art arda çarpı koyabilirsin. Kurala uymayan taçlar kırmızı çizgiyle gösterilir.
+  </div>
+
+<script>
+// GEN-START
+// Bulmaca üretici ve çözücü. Tahta: regions[r][c] = bölge numarası (0..n-1).
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Satır satır, komşu satırlardaki taçların sütunu en az 2 farklı olacak şekilde rastgele yerleşim.
+function randomQueens(n) {
+  const cols = [];
+  const used = new Array(n).fill(false);
+  function place(r) {
+    if (r === n) return true;
+    for (const c of shuffle([...Array(n).keys()])) {
+      if (used[c]) continue;
+      if (r > 0 && Math.abs(cols[r - 1] - c) <= 1) continue;
+      used[c] = true; cols[r] = c;
+      if (place(r + 1)) return true;
+      used[c] = false;
+    }
+    return false;
+  }
+  place(0);
+  return cols;
+}
+
+// Her taçtan başlayıp bölgeleri rastgele büyüt (bölgeler bitişik kalır).
+function growRegions(n, cols) {
+  const reg = Array.from({ length: n }, () => new Array(n).fill(-1));
+  const frontier = [];
+  for (let r = 0; r < n; r++) { reg[r][cols[r]] = r; frontier.push([r, cols[r]]); }
+  let left = n * n - n;
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  while (left > 0) {
+    const i = Math.floor(Math.random() * frontier.length);
+    const [r, c] = frontier[i];
+    const free = dirs.map(([dr, dc]) => [r + dr, c + dc])
+      .filter(([y, x]) => y >= 0 && y < n && x >= 0 && x < n && reg[y][x] === -1);
+    if (free.length === 0) { frontier.splice(i, 1); continue; }
+    const [y, x] = free[Math.floor(Math.random() * free.length)];
+    reg[y][x] = reg[r][c];
+    frontier.push([y, x]);
+    left--;
+  }
+  return reg;
+}
+
+// Çözüm sayısını en fazla `limit` kadar say. İlk bulunan çözümleri de döndür.
+function solve(reg, limit = 2) {
+  const n = reg.length;
+  const sols = [];
+  const cols = [];
+  function go(r, colMask, regMask) {
+    if (sols.length >= limit) return;
+    if (r === n) { sols.push(cols.slice()); return; }
+    for (let c = 0; c < n; c++) {
+      if (colMask & (1 << c)) continue;
+      const g = reg[r][c];
+      if (regMask & (1 << g)) continue;
+      if (r > 0 && Math.abs(cols[r - 1] - c) <= 1) continue;
+      cols[r] = c;
+      go(r + 1, colMask | (1 << c), regMask | (1 << g));
+    }
+  }
+  go(0, 0, 0);
+  return sols;
+}
+
+// Tek çözümlü bulmaca bulana kadar dene.
+function generate(n) {
+  for (let attempt = 1; ; attempt++) {
+    const cols = randomQueens(n);
+    const reg = growRegions(n, cols);
+    const sols = solve(reg, 2);
+    if (sols.length === 1) return { reg, sol: sols[0], attempts: attempt };
+  }
+}
+// GEN-END
+
+if (typeof document !== "undefined") {
+  const boardEl = document.getElementById("board");
+  const sizeEl = document.getElementById("size");
+  const timeEl = document.getElementById("time");
+  const bestEl = document.getElementById("best");
+  const countEl = document.getElementById("count");
+  const winEl = document.getElementById("win");
+  const autoEl = document.getElementById("auto");
+  autoEl.checked = localStorage.getItem("taclar-auto") === "1";
+  autoEl.onchange = () => { localStorage.setItem("taclar-auto", autoEl.checked ? "1" : "0"); render(); };
+
+  const COLORS = ["#f4a6a6", "#a8d8f0", "#b9e4a5", "#f7d58b", "#d0b4f0",
+                  "#f0956a", "#9fe0d0", "#f3b6dc", "#c9c9c9"];
+  const EMPTY = 0, X = 1, Q = 2;
+
+  let n, reg, sol, state, history, cells, startTime, timer, solved;
+  let drag = null; // sürüklemede boş kutulara çarpı koy
+
+  function fmt(sec) { return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
+  function bestKey() { return "taclar-best-" + n; }
+  function showBest() {
+    const b = localStorage.getItem(bestKey());
+    bestEl.textContent = b ? fmt(+b) : "-";
+  }
+
+  function newGame() {
+    n = +sizeEl.value;
+    ({ reg, sol } = generate(n));
+    state = Array.from({ length: n }, () => new Array(n).fill(EMPTY));
+    history = [];
+    solved = false;
+    winEl.style.display = "none";
+    build();
+    render();
+    showBest();
+    clearInterval(timer);
+    startTime = Date.now();
+    timeEl.textContent = "0:00";
+    timer = setInterval(() => {
+      timeEl.textContent = fmt(Math.floor((Date.now() - startTime) / 1000));
+    }, 500);
+  }
+
+  function build() {
+    boardEl.innerHTML = "";
+    boardEl.style.setProperty("--n", n);
+    boardEl.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+    boardEl.style.gridTemplateRows = `repeat(${n}, minmax(0, 1fr))`;
+    cells = [];
+    for (let r = 0; r < n; r++) {
+      cells.push([]);
+      for (let c = 0; c < n; c++) {
+        const d = document.createElement("div");
+        d.className = "cell";
+        d.style.background = COLORS[reg[r][c]];
+        // Bölge sınırlarını kalın çiz
+        if (r > 0 && reg[r - 1][c] !== reg[r][c]) d.classList.add("bt");
+        if (c > 0 && reg[r][c - 1] !== reg[r][c]) d.classList.add("bl");
+        d.dataset.r = r; d.dataset.c = c;
+        boardEl.appendChild(d);
+        cells[r].push(d);
+      }
+    }
+  }
+
+  function conflicts() {
+    const bad = new Set();
+    const qs = [];
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (state[r][c] === Q) qs.push([r, c]);
+    for (let i = 0; i < qs.length; i++) {
+      for (let j = i + 1; j < qs.length; j++) {
+        const [a, b] = qs[i], [y, x] = qs[j];
+        const clash = a === y || b === x || reg[a][b] === reg[y][x] ||
+          (Math.abs(a - y) <= 1 && Math.abs(b - x) <= 1);
+        if (clash) { bad.add(a + "," + b); bad.add(y + "," + x); }
+      }
+    }
+    return { bad, count: qs.length };
+  }
+
+  // Otomatik çarpı: tacın satırı, sütunu, bölgesi ve komşu kutuları. Kayda geçmez, yalnız gösterilir.
+  function autoMarks() {
+    const m = new Set();
+    if (!autoEl.checked) return m;
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (state[r][c] !== Q) continue;
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        if (y === r || x === c || reg[y][x] === reg[r][c] ||
+            (Math.abs(y - r) <= 1 && Math.abs(x - c) <= 1)) m.add(y + "," + x);
+      }
+    }
+    return m;
+  }
+
+  function render() {
+    const { bad, count } = conflicts();
+    const auto = autoMarks();
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const d = cells[r][c];
+      d.classList.toggle("x", state[r][c] === X || (state[r][c] === EMPTY && auto.has(r + "," + c)));
+      d.classList.toggle("q", state[r][c] === Q);
+      d.classList.toggle("bad", bad.has(r + "," + c));
+    }
+    countEl.textContent = count + "/" + n;
+    if (!solved && count === n && bad.size === 0) win();
+  }
+
+  function win() {
+    solved = true;
+    clearInterval(timer);
+    const sec = Math.floor((Date.now() - startTime) / 1000);
+    const prev = localStorage.getItem(bestKey());
+    let msg = "Tebrikler! " + fmt(sec) + " sürede çözdün.";
+    if (!prev || sec < +prev) {
+      localStorage.setItem(bestKey(), sec);
+      if (prev) msg += " Yeni rekor!";
+    }
+    showBest();
+    winEl.textContent = msg;
+    winEl.style.display = "block";
+  }
+
+  function setCell(r, c, v) {
+    if (state[r][c] === v) return;
+    history.push([r, c, state[r][c]]);
+    state[r][c] = v;
+  }
+
+  function cellFromEvent(e) {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el || !el.classList.contains("cell")) return null;
+    return [+el.dataset.r, +el.dataset.c];
+  }
+
+  boardEl.addEventListener("pointerdown", e => {
+    if (solved) return;
+    const p = cellFromEvent(e);
+    if (!p) return;
+    const [r, c] = p;
+    let next = (state[r][c] + 1) % 3; // boş → çarpı → taç → boş
+    if (state[r][c] === EMPTY && autoMarks().has(r + "," + c)) next = Q; // zaten çarpılı görünüyor
+    setCell(r, c, next);
+    drag = { start: r + "," + c, marking: next === X, moved: false };
+    render();
+  });
+
+  boardEl.addEventListener("pointermove", e => {
+    if (!drag || !drag.marking || solved) return;
+    const p = cellFromEvent(e);
+    if (!p) return;
+    const [r, c] = p;
+    if (r + "," + c === drag.start) return;
+    if (state[r][c] === EMPTY) { setCell(r, c, X); render(); }
+  });
+
+  window.addEventListener("pointerup", () => { drag = null; });
+  window.addEventListener("pointercancel", () => { drag = null; });
+
+  document.getElementById("undo").onclick = () => {
+    if (solved || !history.length) return;
+    const [r, c, v] = history.pop();
+    state[r][c] = v;
+    render();
+  };
+
+  document.getElementById("clear").onclick = () => {
+    if (solved) return;
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) setCell(r, c, EMPTY);
+    render();
+  };
+
+  // İpucu: önce yanlış konmuş bir tacı ya da çözüm kutusundaki çarpıyı göster; yoksa doğru bir taç koy.
+  document.getElementById("hint").onclick = () => {
+    if (solved) return;
+    let target = null;
+    for (let r = 0; r < n && !target; r++) for (let c = 0; c < n; c++) {
+      if (state[r][c] === Q && sol[r] !== c) { target = [r, c]; break; }
+      if (state[r][c] === X && sol[r] === c) { target = [r, c]; break; }
+    }
+    if (target) {
+      const [r, c] = target;
+      setCell(r, c, EMPTY);
+    } else {
+      const rows = shuffle([...Array(n).keys()]).filter(r => state[r][sol[r]] !== Q);
+      if (!rows.length) return;
+      target = [rows[0], sol[rows[0]]];
+      setCell(target[0], target[1], Q);
+    }
+    render();
+    const d = cells[target[0]][target[1]];
+    d.classList.remove("hint"); void d.offsetWidth; d.classList.add("hint");
+  };
+
+  document.getElementById("new").onclick = newGame;
+  sizeEl.onchange = newGame;
+  newGame();
+}
+</script>
+</body>
+</html>
