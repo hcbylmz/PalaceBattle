@@ -15,6 +15,7 @@
     --s: min(92vw, 480px, calc(100vh - 240px));
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { touch-action: manipulation; }
   body {
     margin: 0; min-height: 100vh;
     background: var(--bg); color: var(--text);
@@ -339,6 +340,8 @@ if (typeof document !== "undefined") {
     if (state[r][c] === EMPTY) { setCell(r, c, X); render(); }
   });
 
+  // iPhone Safari: tahtada hızlı dokunuş ekranı büyütmesin
+  boardEl.addEventListener("touchend", e => e.preventDefault(), { passive: false });
   window.addEventListener("pointerup", () => { drag = null; });
   window.addEventListener("pointercancel", () => { drag = null; });
 
