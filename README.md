@@ -1,4 +1,4 @@
-# Taçlar
+# PalaceBattle
 
 A logic puzzle in a single HTML file. Open `index.html` in a browser to play.
 
