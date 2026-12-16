@@ -1,6 +1,10 @@
 # PalaceBattle
 
-A logic puzzle in a single HTML file. Open `index.html` in a browser to play.
+A logic puzzle in a single HTML file.
+
+**Play online: https://hcbylmz.github.io/PalaceBattle/**
+
+You can also open `index.html` in a browser.
 
 Rules: put one crown in every row, every column and every colored region. Two crowns may not touch, not even diagonally.
 
